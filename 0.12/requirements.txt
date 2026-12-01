@@ -1,0 +1,28 @@
+# Web app
+streamlit>=1.50.0     # horizontal containers, st.code(wrap_lines=...)
+
+# Chess logic & engine (the Stockfish binary itself is installed separately)
+chess>=1.10.0
+
+# Database
+SQLAlchemy>=2.0.36
+pydantic>=2.9.0
+pydantic-settings>=2.6.0
+psycopg2-binary>=2.9.10   # only needed when DATABASE_URL points to PostgreSQL
+
+# Background tasks (the web app runs them in-process; Redis is only for separate workers)
+celery>=5.4.0
+redis>=5.2.0
+
+# Downloading games from Lichess / Chess.com
+httpx>=0.27.2
+
+# Optional AI-written reports (without OPENAI_API_KEY the app uses templates)
+openai>=1.52.0
+
+# PDF reports and puzzle sheets
+reportlab>=4.2.5
+svglib>=2.3.0
+
+# Tests
+pytest>=8.3.3

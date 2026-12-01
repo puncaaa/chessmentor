@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <title>Interactive Chessboard</title>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Onest:wght@400;500;600&display=swap">
+  <style>
+    /* Токены совпадают с app/ui/styles/theme.css. Значения по умолчанию — дневная тема и
+       турнирная доска; Python присылает актуальные в args.colors (canvas, ink, ink2, …). */
+    :root {
+      --canvas: #F7F6F2; --ink: #17191B; --ink2: #55595E; --line: #E4E2DB;
+      --accent: #1F6A47; --accent-soft: #E4EFE8; --bad: #B42318; --bad-soft: #FBE9E6;
+      --sq-light: #E8EBCB; --sq-dark: #7C9A5E; --frame: #364F27;
+      --sans: 'Onest', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+      /* JetBrains Mono has no chess figurines: they come from a symbol font */
+      --mono: 'JetBrains Mono', ui-monospace, Menlo, 'Apple Symbols', 'Segoe UI Symbol', 'Noto Sans Symbols 2', 'DejaVu Sans', monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0;
+      background-color: transparent;
+      font-family: var(--sans);
+      color: var(--ink);
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Доска слева, бланк записи справа (в режиме просмотра партии) */
+    .layout { display: flex; gap: 40px; align-items: flex-start; padding: 4px 4px 24px; }
+    .layout.stacked { flex-direction: column; gap: 20px; }
+    .board-col { display: flex; flex-direction: column; flex-shrink: 0; }
+
+    /* Тонкая рамка в цвет доски, без тени: доска и так главный объект экрана */
+    #board-container {
+      position: relative;
+      padding: 4px;
+      background: var(--frame);
+      border-radius: 4px;
+      align-self: flex-start;
+    }
+    #board { width: 481px; }
+    #board .board-b72b1 { border: none; }
+    #board .white-1e1d7 { background-color: var(--sq-light); color: var(--sq-dark); }
+    #board .black-3c85d { background-color: var(--sq-dark); color: var(--sq-light); }
+    #board .notation-322f9 { font-family: var(--mono); font-weight: 500; font-size: 11px; }
+
+    /* Подсветка ходов: свой ход, ошибка, лучший ход */
+    .highlight-move-from, .highlight-move-to { box-shadow: inset 0 0 0 420px rgba(214, 178, 64, 0.45); }
+    .highlight-from, .highlight-to { box-shadow: inset 0 0 0 420px rgba(180, 35, 24, 0.45); }
+    .highlight-best-from, .highlight-best-to { box-shadow: inset 0 0 0 420px rgba(31, 106, 71, 0.55); }
+    .highlight-selected { box-shadow: inset 0 0 0 420px rgba(214, 178, 64, 0.6); }
+
+    .turn-indicator { margin-top: 12px; font-size: 14px; color: var(--ink2); }
+
+    /* Навигация по ходам партии */
+    #nav-controls { width: 100%; margin-top: 14px; display: none; flex-direction: column; gap: 12px; }
+    .slider-row { width: 100%; display: flex; align-items: center; }
+    .custom-slider {
+      -webkit-appearance: none; appearance: none;
+      width: 100%; height: 3px; border-radius: 2px;
+      background: var(--line); outline: none; cursor: pointer;
+    }
+    .custom-slider::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 14px; height: 14px; border-radius: 50%;
+      background: var(--ink); border: 2px solid var(--canvas); cursor: pointer;
+    }
+    .custom-slider::-moz-range-thumb {
+      width: 12px; height: 12px; border-radius: 50%;
+      background: var(--ink); border: 2px solid var(--canvas); cursor: pointer;
+    }
+    .custom-slider:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+
+    .buttons-row { display: flex; gap: 6px; width: 100%; }
+    .nav-btn {
+      flex: 1;
+      background-color: transparent;
+      border: 1px solid var(--line);
+      color: var(--ink);
+      padding: 8px;
+      border-radius: 6px;
+      font-family: inherit; font-size: 13px; font-weight: 500;
+      cursor: pointer; user-select: none;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+    .nav-btn:hover:not(:disabled) { border-color: var(--ink2); }
+    .nav-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    /* Подпись текущего хода: текст с линией слева, без карточки */
+    .ply-card { padding: 2px 0 2px 14px; border-left: 2px solid var(--line); }
+    .ply-card.is-error { border-left-color: var(--bad); }
+    .ply-card-header { display: flex; justify-content: space-between; align-items: baseline; }
+    .ply-card-title { font-family: var(--sans); font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .ply-card-color { font-family: var(--sans); font-size: 13px; color: var(--ink2); font-weight: 400; margin-left: 8px; }
+    .ply-card-counter { font-family: var(--mono); font-size: 13px; color: var(--ink2); }
+    .ply-card-eval { font-size: 14px; color: var(--ink2); margin-top: 3px; line-height: 1.4; }
+    .ply-card.is-error .ply-card-eval { color: var(--bad); font-weight: 500; }
+
+    /* Бланк записи ходов, как на турнире: линейки, номера, ходы моноширинным */
+    .sheet { flex: 1; min-width: 260px; display: flex; flex-direction: column; overflow: hidden; }
+    .sheet[hidden] { display: none; }
+    .sheet-head {
+      display: flex; justify-content: space-between; align-items: baseline;
+      padding: 0 0 10px; border-bottom: 1.5px solid var(--ink);
+    }
+    .sheet-title { font-size: 16px; font-weight: 600; }
+    .sheet-sub { font-family: var(--mono); font-size: 12px; color: var(--ink2); }
+    .sheet-body { overflow-y: auto; flex: 1; }
+    .sheet table { width: 100%; border-collapse: collapse; }
+    .sheet thead th {
+      position: sticky; top: 0; background: var(--canvas);
+      text-align: left; font-size: 12px; font-weight: 500; color: var(--ink2);
+      padding: 8px 12px; border-bottom: 1px solid var(--line);
+    }
+    .sheet td { border-bottom: 1px solid var(--line); padding: 0; }
+    .sheet td.num {
+      width: 44px; text-align: right; padding: 0 10px 0 0;
+      font-family: var(--mono); color: var(--ink2); font-size: 12px;
+    }
+    .sheet button.mv {
+      all: unset; box-sizing: border-box; display: block; width: 100%;
+      padding: 7px 12px; cursor: pointer;
+      font-family: var(--mono); font-size: 15px; font-weight: 500;
+      transition: background-color 0.1s ease;
+    }
+    .sheet button.mv:hover { background: var(--accent-soft); }
+    .sheet button.mv:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .sheet button.mv.err { color: var(--bad); }
+    .sheet button.mv .g { font-size: 13px; margin-left: 2px; }
+    .sheet button.mv.cur { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+    .sheet button.mv.err.cur { background: var(--bad-soft); box-shadow: inset 2px 0 0 var(--bad); }
+
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+
+  <div class="layout" id="layout">
+    <div class="board-col" id="board-col">
+      <div id="board-container">
+        <div id="board"></div>
+      </div>
+
+      <!-- Чей ход — в режиме тренажёра -->
+      <div id="status" class="turn-indicator">Загружаем доску…</div>
+
+      <!-- Навигация по ходам — в режиме просмотра партии -->
+      <div id="nav-controls">
+        <div class="slider-row">
+          <input type="range" id="ply-slider" min="0" max="0" value="0" class="custom-slider" aria-label="Перемотка ходов партии">
+        </div>
+        <div class="buttons-row">
+          <button id="btn-first" class="nav-btn" title="Home">В начало</button>
+          <button id="btn-prev" class="nav-btn" title="←">‹ Назад</button>
+          <button id="btn-next" class="nav-btn" title="→">Вперёд ›</button>
+          <button id="btn-last" class="nav-btn" title="End">В конец</button>
+        </div>
+        <div id="ply-card" class="ply-card">
+          <div class="ply-card-header">
+            <div class="ply-card-title">
+              <span id="ply-san">Начальная позиция</span>
+              <span id="ply-color" class="ply-card-color"></span>
+            </div>
+            <span id="ply-counter" class="ply-card-counter">0 / 0</span>
+          </div>
+          <div id="ply-eval" class="ply-card-eval">Ход белых</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Бланк записи ходов -->
+    <aside id="sheet" class="sheet" hidden>
+      <div class="sheet-head">
+        <span class="sheet-title">Бланк партии</span>
+        <span id="sheet-sub" class="sheet-sub"></span>
+      </div>
+      <div class="sheet-body" id="sheet-body">
+        <table>
+          <thead><tr><th></th><th>Белые</th><th>Чёрные</th></tr></thead>
+          <tbody id="sheet-rows"></tbody>
+        </table>
+      </div>
+    </aside>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.6.0/jquery.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.js"></script>
+
+  <script>
+    // Streamlit Component Protocol
+    function sendMessage(type, data) {
+      window.parent.postMessage(Object.assign({
+        isStreamlitMessage: true,
+        type: type
+      }, data), "*");
+    }
+
+    function setComponentValue(value) {
+      sendMessage("streamlit:setComponentValue", { value: value });
+    }
+
+    function setFrameHeight(height) {
+      sendMessage("streamlit:setFrameHeight", { height: height || document.body.offsetHeight + 10 });
+    }
+
+    // Подписи приходят из Python (args.labels); русские значения — запасные
+    let L = {
+      loading: 'Загружаем доску…', to_move_white: 'Ход белых', to_move_black: 'Ход чёрных', check: 'шах',
+      mate_white: 'Мат. Белые выиграли.', mate_black: 'Мат. Чёрные выиграли.', draw: 'Ничья',
+      first: 'В начало', prev: '‹ Назад', next: 'Вперёд ›', last: 'В конец', of: 'из',
+      sheet: 'Бланк партии', sheet_moves: 'ходов: {n}', sheet_errors: 'ошибок: {n}', seek: 'Перемотка ходов партии',
+      white: 'белые', black: 'чёрные'
+    };
+    function fmt(text, n) { return String(text).replace('{n}', n); }
+    function applyLabels() {
+      $('#btn-first').text(L.first);
+      $('#btn-prev').text(L.prev);
+      $('#btn-next').text(L.next);
+      $('#btn-last').text(L.last);
+      $('#ply-slider').attr('aria-label', L.seek);
+      $('.sheet-title').text(L.sheet);
+      $('#sheet thead th:nth-child(2)').text(L.white.charAt(0).toUpperCase() + L.white.slice(1));
+      $('#sheet thead th:nth-child(3)').text(L.black.charAt(0).toUpperCase() + L.black.slice(1));
+    }
+
+    let board = null;
+    let game = new Chess();
+    let currentFen = null;
+    let currentOrientation = 'white';
+    let allowMoves = true;
+    
+    // Переменные для режима быстрого клиентского предпросмотра (Fast Preview)
+    let gamePlies = null;
+    let currentPly = 0;
+
+    const SHEET_MIN = 280;   // ширина бланка записи
+    const GAP = 28;
+    const MAX_BOARD = 600;
+
+    // Размер доски под ширину iframe; клетка должна быть целой — так у chessboard.js нет щелей.
+    function layoutBoard() {
+      const width = document.documentElement.clientWidth;
+      const replay = !!(gamePlies && gamePlies.length);
+      const sideBySide = replay && width >= 720;
+      const space = sideBySide ? width - SHEET_MIN - GAP - 40 : width - 40;
+      const square = Math.max(32, Math.floor(Math.min(MAX_BOARD, space) / 8));
+      $('#board').css('width', (square * 8 + 1) + 'px');
+      $('#layout').toggleClass('stacked', replay && !sideBySide);
+      $('#board-col').css('width', (square * 8 + 11) + 'px');
+      if (board) board.resize();
+      // Бланк по высоте равен доске с навигацией
+      const sheetHeight = sideBySide ? $('#board-col').outerHeight() : 360;
+      $('#sheet').css('height', sheetHeight + 'px');
+      reportHeight();
+    }
+
+    function reportHeight() {
+      requestAnimationFrame(function() {
+        setFrameHeight(document.getElementById('layout').offsetHeight + 16);
+      });
+    }
+
+    // Бланк: строка на каждый номер хода, ячейки белых и чёрных кликабельны
+    function renderSheet() {
+      const rows = {};
+      const order = [];
+      for (let i = 1; i < gamePlies.length; i++) {
+        const p = gamePlies[i];
+        if (!rows[p.move_number]) { rows[p.move_number] = {}; order.push(p.move_number); }
+        rows[p.move_number][p.is_white ? 'w' : 'b'] = i;
+      }
+      const cell = function(idx) {
+        if (idx === undefined) return '<td></td>';
+        const p = gamePlies[idx];
+        const glyph = p.glyph ? '<span class="g">' + p.glyph + '</span>' : '';
+        return '<td><button class="mv' + (p.is_error ? ' err' : '') + '" data-ply="' + idx + '">' +
+               $('<div>').text(p.notation || p.san).html() + glyph + '</button></td>';
+      };
+      $('#sheet-rows').html(order.map(function(n) {
+        return '<tr><td class="num">' + n + '.</td>' + cell(rows[n].w) + cell(rows[n].b) + '</tr>';
+      }).join(''));
+      const errors = gamePlies.filter(function(p) { return p.is_error; }).length;
+      $('#sheet-sub').text(fmt(L.sheet_moves, order.length) + (errors ? ', ' + fmt(L.sheet_errors, errors) : ''));
+    }
+
+    function markSheet() {
+      $('#sheet .mv').removeClass('cur');
+      const el = $('#sheet .mv[data-ply="' + currentPly + '"]');
+      el.addClass('cur');
+      // Прокрутка бланка к текущему ходу
+      const body = document.getElementById('sheet-body');
+      if (el.length && body) {
+        const top = el[0].closest('tr').offsetTop;
+        if (top < body.scrollTop + 30 || top > body.scrollTop + body.clientHeight - 60) {
+          body.scrollTop = Math.max(0, top - body.clientHeight / 2);
+        }
+      }
+    }
+
+    function clearHighlights() {
+      $('#board .square-55d63').removeClass('highlight-from highlight-to highlight-move-from highlight-move-to highlight-best-from highlight-best-to highlight-selected');
+    }
+
+    function highlightMove(from, to, type) {
+      clearHighlights();
+      if (from && to) {
+        if (type === 'best') {
+          $('#board .square-' + from).addClass('highlight-best-from');
+          $('#board .square-' + to).addClass('highlight-best-to');
+        } else if (type === 'error') {
+          $('#board .square-' + from).addClass('highlight-from');
+          $('#board .square-' + to).addClass('highlight-to');
+        } else {
+          $('#board .square-' + from).addClass('highlight-move-from');
+          $('#board .square-' + to).addClass('highlight-move-to');
+        }
+      }
+    }
+
+    function updateTrainerStatus() {
+      let statusText = '';
+      if (game.in_checkmate()) {
+        statusText = game.turn() === 'w' ? L.mate_black : L.mate_white;
+      } else if (game.in_draw()) {
+        statusText = L.draw;
+      } else {
+        statusText = game.turn() === 'b' ? L.to_move_black : L.to_move_white;
+        if (game.in_check()) {
+          statusText += ', ' + L.check;
+        }
+      }
+      $('#status').text(statusText);
+    }
+
+    // Мгновенный переход к полуходу на стороне клиента (0ms latency, 60fps)
+    function goToPly(index, animate) {
+      if (!gamePlies || gamePlies.length === 0) return;
+      index = Math.max(0, Math.min(gamePlies.length - 1, index));
+      currentPly = index;
+      
+      const ply = gamePlies[currentPly];
+      currentFen = ply.fen;
+      game.load(ply.fen);
+
+      // Мгновенная отрисовка позиции на доске
+      if (board) {
+        board.position(ply.fen, animate === true);
+      }
+
+      // Подсветка хода
+      clearHighlights();
+      if (ply.uci && ply.uci.length >= 4) {
+        const from = ply.uci.substring(0, 2);
+        const to = ply.uci.substring(2, 4);
+        highlightMove(from, to, ply.is_error ? 'error' : 'normal');
+      }
+
+      // Обновление UI элементов на клиенте
+      $('#ply-slider').val(currentPly);
+      $('#ply-san').text(ply.san || 'Ход');
+      $('#ply-color').text(currentPly === 0 ? '' : (ply.is_white ? L.white : L.black));
+      $('#ply-counter').text(currentPly + ' ' + L.of + ' ' + (gamePlies.length - 1));
+      $('#ply-eval').text(ply.eval_text || '');
+      $('#ply-card').toggleClass('is-error', !!ply.is_error);
+
+      // Кнопки активности
+      $('#btn-first, #btn-prev').prop('disabled', currentPly === 0);
+      $('#btn-next, #btn-last').prop('disabled', currentPly === gamePlies.length - 1);
+      markSheet();
+    }
+
+    function onDragStart(source, piece, position, orientation) {
+      if (!allowMoves || game.game_over()) return false;
+      if ((game.turn() === 'w' && piece.search(/^b/) !== -1) ||
+          (game.turn() === 'b' && piece.search(/^w/) !== -1)) {
+        return false;
+      }
+      return true;
+    }
+
+    function onDrop(source, target) {
+      const move = game.move({
+        from: source,
+        to: target,
+        promotion: 'q'
+      });
+
+      if (move === null) return 'snapback';
+
+      updateTrainerStatus();
+      highlightMove(source, target, 'user');
+
+      setComponentValue({
+        event: 'move_played',
+        from: source,
+        to: target,
+        san: move.san,
+        uci: source + target + (move.promotion ? move.promotion : ''),
+        fen_after: game.fen(),
+        in_check: game.in_check(),
+        is_game_over: game.game_over(),
+        turn: game.turn(),
+        timestamp: Date.now()
+      });
+    }
+
+    function onSnapEnd() {
+      board.position(game.fen());
+    }
+
+    function initBoard(fen, orientation) {
+      currentFen = fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+      currentOrientation = orientation || 'white';
+      game.load(currentFen);
+
+      const config = {
+        draggable: allowMoves,
+        position: currentFen,
+        orientation: currentOrientation,
+        pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+        onDragStart: onDragStart,
+        onDrop: onDrop,
+        onSnapEnd: onSnapEnd
+      };
+
+      board = Chessboard('board', config);
+      updateTrainerStatus();
+    }
+
+    // Слушатели кликов контролов навигации
+    $('#btn-first').on('click', function() { goToPly(0, false); });
+    $('#btn-prev').on('click', function() { goToPly(currentPly - 1, true); });
+    $('#btn-next').on('click', function() { goToPly(currentPly + 1, true); });
+    $('#btn-last').on('click', function() { goToPly(gamePlies ? gamePlies.length - 1 : 0, false); });
+    $('#ply-slider').on('input', function() { goToPly(parseInt($(this).val()), false); });
+    $('#sheet-rows').on('click', '.mv', function() { goToPly(parseInt($(this).data('ply')), false); });
+    window.addEventListener('resize', layoutBoard);
+
+    // Клавиатурная навигация внутри iframe
+    window.addEventListener('keydown', function(e) {
+      if (!gamePlies || gamePlies.length === 0) return;
+      if (e.key === 'ArrowLeft' || e.key === 'Left') {
+        e.preventDefault();
+        goToPly(currentPly - 1, true);
+      } else if (e.key === 'ArrowRight' || e.key === 'Right') {
+        e.preventDefault();
+        goToPly(currentPly + 1, true);
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        goToPly(0, false);
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        goToPly(gamePlies.length - 1, false);
+      }
+    });
+
+    // Слушатель событий от Streamlit Python и родительского окна
+    window.addEventListener("message", function(event) {
+      if (!event.data) return;
+
+      // 1. Быстрые клавиши от родительского окна (Streamlit)
+      if (event.data.type === 'nav_key') {
+        if (!gamePlies || gamePlies.length === 0) return;
+        const key = event.data.key;
+        if (key === 'ArrowLeft' || key === 'Left') {
+          goToPly(currentPly - 1, true);
+        } else if (key === 'ArrowRight' || key === 'Right') {
+          goToPly(currentPly + 1, true);
+        } else if (key === 'Home') {
+          goToPly(0, false);
+        } else if (key === 'End') {
+          goToPly(gamePlies.length - 1, false);
+        }
+        return;
+      }
+
+      // 2. Стандартный рендеринг Streamlit
+      if (event.data.type !== "streamlit:render") return;
+
+      const args = event.data.args || {};
+      if (args.colors) {
+        // camelCase ключи из Python -> CSS-переменные: accentSoft -> --accent-soft
+        Object.keys(args.colors).forEach(function(k) {
+          const cssName = '--' + k.replace(/[A-Z]/g, function(c) { return '-' + c.toLowerCase(); });
+          document.documentElement.style.setProperty(cssName, args.colors[k]);
+        });
+      }
+      if (args.labels && Object.keys(args.labels).length) {
+        L = Object.assign({}, L, args.labels);
+        applyLabels();
+      }
+      const orientation = args.orientation || 'white';
+      allowMoves = args.allow_moves !== undefined ? args.allow_moves : true;
+      const targetFen = args.fen || 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+
+      gamePlies = (args.plies && args.plies.length > 0) ? args.plies : null;
+      if (!board) {
+        layoutBoard();
+        initBoard(targetFen, orientation);
+      } else {
+        if (board.orientation() !== orientation) {
+          board.orientation(orientation);
+        }
+      }
+
+      // РЕЖИМ А: Walkthrough с быстрой клиентской навигацией (Fast Preview)
+      if (args.plies && args.plies.length > 0) {
+        $('#status').hide();
+        $('#nav-controls').css('display', 'flex');
+        $('#sheet').prop('hidden', false);
+        renderSheet();
+
+        $('#ply-slider').attr('max', gamePlies.length - 1);
+        const initIdx = args.initial_ply !== undefined ? args.initial_ply : 0;
+        layoutBoard();
+        goToPly(initIdx, false);
+      } 
+      // РЕЖИМ Б: Интерактивный тренажер ошибки (Drag-and-Drop)
+      else {
+        $('#nav-controls').hide();
+        $('#sheet').prop('hidden', true);
+        $('#status').show();
+
+        if (currentFen !== targetFen) {
+          currentFen = targetFen;
+          game.load(targetFen);
+          board.position(targetFen, false);
+          clearHighlights();
+          updateTrainerStatus();
+        }
+
+        if (args.highlight_move) {
+          const hm = args.highlight_move;
+          highlightMove(hm.from, hm.to, hm.type || 'error');
+        }
+
+        if (args.animate_best_move && args.best_move_uci) {
+          const uci = args.best_move_uci;
+          const from = uci.substring(0, 2);
+          const to = uci.substring(2, 4);
+          const promo = uci.length > 4 ? uci.substring(4, 5) : 'q';
+          
+          const bestMoveObj = game.move({ from: from, to: to, promotion: promo });
+          if (bestMoveObj) {
+            board.position(game.fen(), true);
+            highlightMove(from, to, 'best');
+            updateTrainerStatus();
+            setComponentValue({
+              event: 'best_move_shown',
+              uci: uci,
+              san: bestMoveObj.san,
+              fen_after: game.fen(),
+              timestamp: Date.now()
+            });
+          }
+        }
+        layoutBoard();
+      }
+    });
+
+    sendMessage("streamlit:componentReady", { apiVersion: 1 });
+  </script>
+</body>
+</html>

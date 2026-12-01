@@ -1,0 +1,68 @@
+/*
+ * ChessMentor — evening theme.
+ * Loaded after theme.css: the same tokens, redefined for a dark room.
+ * Every text colour keeps at least 4.5:1 contrast on --canvas.
+ */
+:root {
+    --canvas: #131614;
+    --surface: #1B1F1C;
+    --sunken: #1F2421;
+    --hover: rgba(236, 238, 234, 0.06);
+
+    --ink: #ECEEEA;           /* 15.6:1 */
+    --ink-2: #AEB3AD;         /* 8.6:1 */
+    --ink-3: #8E948D;         /* 5.7:1 */
+    --line: #2A2F2B;
+    --line-2: #3B413C;
+
+    --accent: #7FC79E;        /* 9.4:1 */
+    --accent-hover: #9AD6B3;
+    --accent-soft: #1E2E25;
+    --on-accent: #0E1511;
+    --bad: #F2857A;
+    --bad-soft: #3A2220;
+    --warn: #E3AE57;
+
+    color-scheme: dark;
+}
+
+/* Streamlit's own widgets take their colours from the light base theme: bring them along */
+.stApp, .stApp p, .stApp li, .stApp label, .stApp span, .stApp summary,
+.stApp [data-testid="stWidgetLabel"] p, .stApp [data-testid="stMarkdownContainer"], .stApp [data-testid="stHtml"] {
+    color: var(--ink);
+}
+.stApp input, .stApp textarea {
+    color: var(--ink) !important; -webkit-text-fill-color: var(--ink) !important; caret-color: var(--ink);
+}
+.stApp input::placeholder, .stApp textarea::placeholder { color: var(--ink-3) !important; -webkit-text-fill-color: var(--ink-3) !important; }
+.stApp [data-testid="stNumberInput"] button { background-color: var(--surface) !important; }
+.stApp div[data-baseweb="select"] svg, .stApp [data-testid="stNumberInput"] button svg,
+.stApp [data-testid="stExpander"] summary svg { fill: var(--ink-3); color: var(--ink-3); }
+
+/* Selectbox: Streamlit 1.66+ draws it with its own light background */
+.stApp [data-testid="stSelectbox"] div[class*="st-emotion"],
+.stApp [data-testid="stSelectbox"] div[class*="st-emotion"] * {
+    background-color: var(--surface) !important; color: var(--ink) !important;
+}
+.stApp [data-testid="stSelectbox"] div[class*="st-emotion"] { border-color: var(--line-2) !important; }
+
+/* Dropdown menus render outside .stApp, in a popover layer */
+div[data-baseweb="popover"] ul, div[data-baseweb="popover"] li, div[data-baseweb="popover"] [role="listbox"] {
+    background-color: var(--surface) !important; color: var(--ink) !important;
+}
+div[data-baseweb="popover"] li:hover, div[data-baseweb="popover"] li[aria-selected="true"] { background-color: var(--accent-soft) !important; }
+
+/* Tooltips */
+div[data-baseweb="tooltip"] div { background-color: var(--surface) !important; color: var(--ink) !important; }
+
+/* Code blocks (messenger texts) */
+.stApp pre, .stApp code, .stApp pre span { color: var(--ink) !important; background-color: var(--sunken) !important; }
+
+/* Sliders and checkboxes */
+.stApp [data-testid="stSliderThumbValue"], .stApp [data-testid="stSliderTickBarMin"],
+.stApp [data-testid="stSliderTickBarMax"] { color: var(--ink-3) !important; }
+.stApp [data-testid="stCheckbox"] span { border-color: var(--ink-3); }
+
+/* The selected segment sits on a slightly lighter surface instead of white */
+[data-testid="stMain"] div[role="radiogroup"] label:has(input:checked),
+[class*="st-key-seg_"] label:has(input:checked) { box-shadow: 0 0 0 1px var(--line-2); }
